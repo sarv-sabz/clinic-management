@@ -1,0 +1,509 @@
+export type ClinicScope = 'unified' | 'aesthetic' | 'dental' | 'laser';
+
+export type UserRole = 'receptionist' | 'admin_doctor';
+
+export type AppointmentStatus = 'pending' | 'checked_in' | 'completed' | 'canceled' | 'rescheduled' | 'unsettled';
+
+export type RequestStatus = 'pending' | 'approved' | 'rejected';
+
+export type FollowUpStatus = 'pending' | 'called_no_answer' | 'called_confirmed' | 'rescheduled' | 'completed';
+
+export type PresenceStatus = 'present' | 'absent' | 'pending';
+
+export interface ShiftHoursConfig {
+  startTime: string; // e.g. "09:00"
+  endTime: string;   // e.g. "14:00"
+}
+
+export interface GlobalShiftsConfig {
+  morning: ShiftHoursConfig;
+  evening: ShiftHoursConfig;
+}
+
+export type DayOfWeekPersian = 'شنبه' | 'یکشنبه' | 'دوشنبه' | 'سه‌شنبه' | 'چهارشنبه' | 'پنج‌شنبه' | 'جمعه';
+
+export interface DoctorDaySchedule {
+  day: DayOfWeekPersian;
+  morningActive: boolean;
+  eveningActive: boolean;
+}
+
+export interface Doctor {
+  id: string;
+  name: string;
+  specialty: string;
+  practice: PracticeType;
+  phone: string;
+  avatar: string;
+  workingHours: string;
+  color: string;
+  weeklySchedule?: DoctorDaySchedule[];
+}
+
+export interface PaymentAccount {
+  id: string;
+  name: string;
+  practice: PracticeType;
+  active?: boolean;
+}
+
+export interface ServiceItem {
+  id: string;
+  name: string;
+  code: string;
+  practice: PracticeType;
+  price?: number; // In Tomans (optional, fixed tariff removed)
+  duration: number; // minutes
+  description?: string;
+  defaultPaymentTermDays?: number;
+  active: boolean;
+  isFirstTime?: boolean; // Allowed/featured for first-time visitors
+}
+
+export type PracticeType = 'aesthetic' | 'dental' | 'laser';
+
+export interface PracticeMembership {
+  practice: PracticeType;
+  physicalFileNumber?: string | null;
+  fileNumberReleasedAt?: string;
+  joinedAt?: string;
+  phone?: string; // practice-specific phone if different from patient.mobile
+}
+
+export interface Patient {
+  id: string;
+  fileNumber?: string; // legacy/fallback display string
+  nationalId?: string;
+  name: string;
+  mobile: string;
+  gender?: 'female' | 'male';
+  birthDate?: string;
+  primaryPractice?: PracticeType; // legacy display indicator
+  memberships: PracticeMembership[]; // source of truth for practice membership and file numbers
+  allergies?: string[];
+  medicalNotes?: string;
+  emergencyContact?: {
+    name?: string;
+    phone?: string;
+    relation?: string;
+  };
+  balance: number; // positive = prepayment (بستانکار), negative = debt (بدهکار), 0 = settled
+  createdAt: string;
+  profileStatus?: 'incomplete' | 'completed';
+  loginCredentials?: {
+    username: string;
+    password?: string;
+  };
+  isDeleted?: boolean;
+  deletedAt?: string;
+  deleteReason?: string;
+  deleteNotes?: string;
+}
+
+export interface Appointment {
+  id: string;
+  patientId: string;
+  patientName: string;
+  patientMobile: string;
+  fileNumber: string;
+  doctorId: string;
+  doctorName: string;
+  practice: PracticeType;
+  date: string; // YYYY-MM-DD (Jalali format e.g. ۱۴۰۵-۰۶-۱۶)
+  timeSlot: string; // e.g. ۱۰:۳۰
+  duration: number; // mins
+  status: AppointmentStatus;
+  presenceStatus?: PresenceStatus;
+  notes?: string;
+  serviceId?: string;
+  serviceName?: string;
+  cabinetNumber?: string;
+  cancellationReason?: string;
+  cancellationType?: 'rescheduled' | 'no_replacement';
+  canceledAt?: string;
+  previousAppointmentId?: string;
+  replacementAppointmentId?: string;
+}
+
+export type OnlineRequestType = 'visit' | 'consultation';
+
+export interface OnlineRequest {
+  id: string;
+  patientName: string;
+  mobile: string;
+  nationalId?: string;
+  targetPractice: PracticeType;
+  doctorId: string;
+  doctorName: string;
+  requestType?: OnlineRequestType;
+  proposedDates?: string[]; // Up to 3 suggested dates
+  requestedDate: string;
+  requestedTimeSlot: string;
+  notes?: string;
+  status: RequestStatus;
+  rejectionReason?: string;
+  rejectedAt?: string;
+  createdAt: string;
+}
+
+export interface SplitPaymentDetail {
+  id?: string;
+  method?: string;
+  posAccount: string;
+  amount: number;
+  timestamp?: string;
+}
+
+export interface FinancialTransaction {
+  id: string;
+  patientId: string;
+  patientName: string;
+  fileNumber: string;
+  appointmentId?: string;
+  practice: PracticeType;
+  date: string; // Jalali YYYY-MM-DD (recordDate)
+  serviceDate?: string; // Jalali YYYY-MM-DD (serviceDate - date treatment rendered)
+  timestamp?: string; // Time e.g. ۱۴:۳۰
+  serviceName: string;
+  totalCost: number; // Tomans
+  discount?: number; // Tomans (historical only)
+  netCost: number; // totalCost - (discount || 0)
+  paidAmount: number;
+  remainingDebt: number;
+  paymentMethod: 'cash' | 'pos_aesthetic' | 'pos_dental' | 'pos_laser' | 'card_transfer' | 'multiple';
+  posAccount: string; // Bank account label
+  debtDueDate?: string; // Jalali YYYY-MM-DD (dueDate) if remainingDebt > 0
+  lastActionDate?: string; // Jalali YYYY-MM-DD of last debt review/payment
+  isRetroactive?: boolean;
+  notes?: string;
+  trxType?: 'service' | 'payment';
+  obligationId?: string;
+  depositId?: string;
+  receiptType?: 'normal' | 'deposit' | 'refund' | 'deposit_allocation';
+  currentPaidAmount?: number;
+  currentRemainingDebt?: number;
+  payments?: SplitPaymentDetail[];
+}
+
+export type DepositStatus = 'active' | 'applied' | 'fully_allocated' | 'refunded' | 'partially_applied' | 'partially_allocated' | 'partially_refunded';
+
+export interface DepositHistoryItem {
+  action: string;
+  timestamp: string;
+  date: string;
+  amount?: number;
+  details: string;
+  user?: string;
+}
+
+export interface Deposit {
+  id: string;
+  patientId: string;
+  patientName?: string;
+  patientMobile?: string;
+  fileNumber?: string;
+  memberships?: PracticeMembership[];
+  practice: PracticeType;
+  serviceId?: string;
+  serviceName?: string;
+  servicePrice?: number;
+  appointmentId?: string;
+  appointmentDate?: string;
+  appointmentTimeSlot?: string;
+  appointmentStatus?: string;
+  initialAmount: number;
+  remainingAmount: number;
+  status: DepositStatus;
+  paymentReceiptId?: string;
+  serviceObligationId?: string;
+  paymentMethod: 'cash' | 'pos_aesthetic' | 'pos_dental' | 'pos_laser' | 'card_transfer';
+  paymentAccountId?: string;
+  posAccount: string;
+  paymentDate: string;
+  notes?: string;
+  history: DepositHistoryItem[];
+  createdAt: string;
+}
+
+export interface FollowUpTask {
+  id: string;
+  patientId: string;
+  patientName: string;
+  patientMobile: string;
+  fileNumber: string;
+  doctorId: string;
+  doctorName: string;
+  practice: 'aesthetic' | 'dental';
+  type: 'post_op' | 'lab_result' | 'checkup' | 'debt_reminder';
+  description: string;
+  dueDate: string; // Jalali YYYY-MM-DD
+  status: FollowUpStatus;
+  resultNote?: string;
+  updatedAt?: string;
+}
+
+export interface ExpenseCategory {
+  id: string;
+  name: string;
+}
+
+export interface ClinicExpense {
+  id: string;
+  title: string;
+  category: string;
+  amount: number; // Tomans
+  date: string; // Jalali YYYY-MM-DD
+  practice: PracticeType | 'unified';
+  recordedBy: string;
+  description?: string;
+  receiptNumber?: string;
+}
+
+export type ImportCategory = 'ready' | 'missing_name' | 'missing_pc' | 'invalid_phone' | 'duplicate' | 'pc_conflict';
+
+export interface ImportBatch {
+  id: string;
+  fileName: string;
+  practice: PracticeType;
+  createdAt: string;
+  status: 'preview' | 'committed' | 'discarded';
+  totalRecords: number;
+  validCount: number;
+  missingNameCount: number;
+  missingPcCount: number;
+  invalidPhoneCount: number;
+  duplicateCount: number;
+  pcConflictCount?: number;
+}
+
+export interface ImportRecord {
+  id: string;
+  batchId: string;
+  excelRowNumber: number;
+  practice: PracticeType;
+  rawPc?: string | null;
+  rawName?: string | null;
+  rawPhone?: string | null;
+  normalizedPc?: string | null;
+  normalizedName?: string | null;
+  normalizedPhone?: string | null;
+  category: ImportCategory;
+  issues: string[];
+  duplicateTargetPatientId?: string | null;
+  duplicateTargetRecordId?: string | null;
+  duplicateReason?: string | null;
+  duplicateResolution: 'unresolved' | 'merged_same_person' | 'separate_different_person' | 'ignored';
+  importedPatientId?: string | null;
+  status: 'staged' | 'committed' | 'ignored';
+  matchedPatient?: {
+    id: string;
+    name: string;
+    mobile: string;
+    fileNumber?: string;
+    memberships: PracticeMembership[];
+  } | null;
+}
+
+// ==========================================
+// Doctor Management Panel Types
+// ==========================================
+
+export type CommitmentType = 'check_payable' | 'check_receivable' | 'installment' | 'debt';
+export type CommitmentStatus = 'pending' | 'paid' | 'overdue' | 'bounced';
+
+export interface Commitment {
+  id: string;
+  title: string;
+  type: CommitmentType;
+  amount: number; // In Tomans
+  counterparty: string;
+  practice: 'aesthetic' | 'dental' | 'unified';
+  doctorId?: string | null;
+  dueDate: string; // Jalali YYYY-MM-DD
+  status: CommitmentStatus;
+  paidDate?: string | null;
+  paymentAccountId?: string | null;
+  posAccount?: string | null;
+  paymentHistory?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface CommitmentsSummary {
+  totalPayablePending: number;
+  totalReceivablePending: number;
+  totalOverdue: number;
+  dueSoonCount: number;
+  overdueCount: number;
+  totalPaid: number;
+  netPendingObligations: number;
+}
+
+export interface InventoryItem {
+  id: string;
+  name: string;
+  category: string;
+  currentStock: number;
+  unit: string;
+  minStockAlert: number;
+  practice: 'aesthetic' | 'dental' | 'unified';
+  unitCost: number;
+  active: boolean;
+}
+
+export interface InventorySummary {
+  totalItemsCount: number;
+  totalStockUnits: number;
+  totalStockValue: number;
+  lowStockCount: number;
+  lowStockItems: Array<{
+    id: string;
+    name: string;
+    category: string;
+    currentStock: number;
+    minStockAlert: number;
+    unit: string;
+    practice: string;
+  }>;
+}
+
+export type InventoryMovementType = 'in_purchase' | 'out_consumption' | 'adjustment';
+
+export interface InventoryTransaction {
+  id: string;
+  itemId: string;
+  itemName?: string;
+  itemCategory?: string;
+  itemUnit?: string;
+  itemPractice?: 'aesthetic' | 'dental' | 'unified';
+  type: InventoryMovementType;
+  quantity: number;
+  unitPrice: number;
+  totalPrice: number;
+  date: string;
+  recordedBy: string;
+  expenseId?: string | null;
+  notes?: string | null;
+  createdAt: string;
+}
+
+export interface DoctorDashboardMetrics {
+  totalIncome: number;
+  totalExpenses: number;
+  netOperatingBalance: number;
+  aestheticIncome: number;
+  dentalIncome: number;
+  laserIncome?: number;
+  aestheticExpenses: number;
+  dentalExpenses: number;
+  sharedExpenses: number;
+  totalOutstandingReceivables: number;
+  overdueReceivables: number;
+  totalLiabilitiesPending: number;
+  liabilitiesOverdue: number;
+  checksDueSoonCount: number;
+  todayAppointmentsCount: number;
+  todayPresentCount: number;
+  futureAppointmentsCount: number;
+  newPatientsInPeriod: number;
+  lowStockAlerts: number;
+}
+
+export interface DoctorDashboardData {
+  period: string;
+  startDate: string;
+  endDate: string;
+  doctorId: string;
+  metrics: DoctorDashboardMetrics;
+  cashFlowByAccount: Array<{ account: string; amount: number }>;
+  cashFlowByMethod: Array<{ method: string; amount: number }>;
+  doctors: Doctor[];
+}
+
+export interface ConsultationConversionSummary {
+  totalNewPatients: number;
+  consultedPatientsCount: number;
+  convertedPatientsCount: number;
+  conversionRate: number;
+  completedTreatmentsCount: number;
+  canceledOrNoShowCount: number;
+  pendingFollowUpCount: number;
+}
+
+export interface ConsultationConversionItem {
+  patientId: string;
+  patientName: string;
+  mobile: string;
+  fileNumber: string;
+  practice: 'aesthetic' | 'dental';
+  registrationDate: string;
+  consultationDate: string;
+  isConverted: boolean;
+  treatmentStatus: 'completed' | 'canceled' | 'scheduled' | 'pending_window' | 'expired' | 'no_booking';
+  bookedServiceName: string;
+  bookedServiceDate: string;
+  daysToBooking: number | null;
+}
+
+export interface ConsultationConversionData {
+  period: string;
+  startDate: string;
+  endDate: string;
+  followUpWindowDays: number;
+  summary: ConsultationConversionSummary;
+  topBookedServices: Array<{ serviceName: string; count: number }>;
+  detailedList: ConsultationConversionItem[];
+}
+
+export interface MonthlyFinancialRow {
+  monthNumber: number;
+  monthName: string;
+  startDate: string;
+  endDate: string;
+  aestheticIncome: number;
+  dentalIncome: number;
+  totalIncome: number;
+  aestheticExpense: number;
+  dentalExpense: number;
+  laserExpense?: number;
+  sharedExpense: number;
+  totalExpense: number;
+  netBalance: number;
+  cumulativeBalance: number;
+  categoryBreakdown: Record<string, number>;
+}
+
+export interface MonthlyFinancialReportData {
+  year: number;
+  doctorId: string;
+  monthlyRows: MonthlyFinancialRow[];
+  annualTotals: {
+    totalIncome: number;
+    totalExpenses: number;
+    netBalance: number;
+    aestheticIncome: number;
+    dentalIncome: number;
+    categories: Record<string, number>;
+  };
+}
+
+export interface WalkInVisit {
+  id: string;
+  patientName: string;
+  mobile: string;
+  practice: 'aesthetic' | 'dental';
+  doctorId?: string;
+  serviceId?: string;
+  serviceName: string;
+  amount: number;
+  paymentMethod: 'cash' | 'pos_aesthetic' | 'pos_dental' | 'pos_laser' | 'card_transfer';
+  paymentAccountId?: string;
+  posAccount?: string;
+  visitDate: string;
+  visitTime: string;
+  notes?: string;
+  status: 'independent' | 'converted';
+  convertedPatientId?: string;
+  convertedAt?: string;
+  createdAt: string;
+}
