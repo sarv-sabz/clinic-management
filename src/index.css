@@ -256,3 +256,52 @@
   text-align: right;
 }
 
+/* Global Click Ripple Effect (GPU-accelerated, zero layout reflow) */
+@keyframes clinic-click-ripple {
+  0% {
+    transform: translate(-50%, -50%) scale(0.12);
+    opacity: 0.65;
+  }
+  70% {
+    opacity: 0.25;
+  }
+  100% {
+    transform: translate(-50%, -50%) scale(1);
+    opacity: 0;
+  }
+}
+
+.clinic-click-ripple-wave {
+  position: fixed;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(circle, rgba(79, 70, 229, 0.22) 0%, rgba(13, 148, 136, 0.14) 55%, rgba(79, 70, 229, 0) 75%);
+  box-shadow: inset 0 0 0 1.5px rgba(79, 70, 229, 0.42);
+  will-change: transform, opacity;
+  animation: clinic-click-ripple 420ms cubic-bezier(0.22, 1, 0.36, 1) forwards;
+}
+
+/* Floating HoverCard / Tooltip entrance */
+@keyframes clinic-hovercard-in {
+  0% {
+    opacity: 0;
+    transform: translateY(var(--hc-enter-y, 4px)) scale(0.96);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.clinic-hovercard-popup {
+  will-change: transform, opacity;
+  animation: clinic-hovercard-in 150ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .clinic-click-ripple-wave,
+  .clinic-hovercard-popup {
+    animation-duration: 1ms !important;
+  }
+}
+

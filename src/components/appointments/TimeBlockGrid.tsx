@@ -394,7 +394,7 @@ export const TimeBlockGrid: React.FC = () => {
                                     <div className="min-w-0 flex-1">
                                       <div className="flex items-center gap-1.5">
                                         <span className="text-[10px] font-bold text-slate-400">#{toFarsiDigits(index + 1)}</span>
-                                        <p className="font-extrabold text-xs text-slate-900 truncate" title={apt.patientName}>
+                                        <p className="font-extrabold text-xs text-slate-900 truncate" data-patient-hover-id={apt.patientId} title={apt.patientName}>
                                           {apt.patientName}
                                         </p>
                                         <span className="text-[8px] px-1 py-0.2 rounded font-bold bg-slate-50 border border-slate-200 text-slate-600 shrink-0">

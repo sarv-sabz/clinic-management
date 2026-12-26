@@ -330,6 +330,7 @@ export const OverdueFollowupsView: React.FC = () => {
                               <button
                                 type="button"
                                 onClick={() => setSelectedPatient(patient)}
+                                data-patient-hover-id={patient.id}
                                 className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                                 title="مشاهده پرونده کامل بیمار"
                               >
@@ -514,6 +515,7 @@ export const OverdueFollowupsView: React.FC = () => {
                             <button
                               type="button"
                               onClick={() => setSelectedPatient(item.patient)}
+                              data-patient-hover-id={item.patient.id}
                               className="px-2.5 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-700 rounded-lg text-xs font-bold transition-colors cursor-pointer flex items-center gap-1"
                               title="مشاهده پرونده کامل بیمار"
                             >

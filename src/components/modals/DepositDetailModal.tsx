@@ -360,6 +360,7 @@ export const DepositDetailModal: React.FC = () => {
  setSelectedDepositForDetail(null);
  openPatientProfile(patient);
  }}
+ data-patient-hover-id={patient.id}
  className="text-indigo-600 hover:text-indigo-800"
  title="مشاهده پرونده اصلی بیمار"
  >

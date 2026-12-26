@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   Globe,
   CheckCircle2,
@@ -11,7 +11,10 @@ import {
   XCircle,
   Users,
   Wallet,
-  Clock
+  Clock,
+  PanelLeftClose,
+  PanelLeftOpen,
+  ChevronDown
 } from 'lucide-react';
 import { useClinic, hasPracticeMembership, getPatientFileNumberDisplay } from '../../context/ClinicContext';
 import { formatCurrency, toFarsiDigits, getTodayJalaliDate, toEnglishDigits, formatJalaliDateDisplay } from '../../utils/persianUtils';
@@ -38,6 +41,37 @@ export const DashboardView: React.FC = () => {
     dashboardDate,
     setPendingUnattendedTab
   } = useClinic();
+
+  // Collapsible state for the left-side Overdue Debts ("سررسیدها") panel
+  const [isDebtsCollapsed, setIsDebtsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('clinic_dashboard_debts_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  // Single-open accordion item inside the collapsed "سررسیدها" strip (reveals ONLY the debt amount)
+  const [expandedDuePatientId, setExpandedDuePatientId] = useState<string | null>(null);
+
+  const toggleDebtsCollapsed = () => {
+    setIsDebtsCollapsed(prev => {
+      const next = !prev;
+      if (!next) {
+        setExpandedDuePatientId(null);
+      }
+      try {
+        localStorage.setItem('clinic_dashboard_debts_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
+
+  useEffect(() => {
+    setExpandedDuePatientId(null);
+  }, [dashboardDate, scope]);
 
   // 1. Pre-indexed maps & memoized scope filters (eliminates O(P*T) nested loops)
   const patientById = useMemo(() => {
@@ -723,8 +757,16 @@ export const DashboardView: React.FC = () => {
 
       </div>
 
-      {/* Main Operational Tables Grid — Responsive (Full width when no debts exist, 2 columns if debts exist) */}
-      <div className={`grid grid-cols-1 ${showDebtsSection ? '2xl:grid-cols-2' : ''} gap-5 min-w-0`}>
+      {/* Main Operational Tables Grid — Responsive (Full width when no debts exist, 2 columns if debts exist, or wide + compact 220px strip when debts collapsed) */}
+      <div
+        className={`grid grid-cols-1 ${
+          showDebtsSection
+            ? isDebtsCollapsed
+              ? 'xl:grid-cols-[minmax(0,1fr)_220px]'
+              : '2xl:grid-cols-2'
+            : ''
+        } gap-5 min-w-0 items-start transition-all duration-300`}
+      >
 
         {/* Table 1: Today's Appointments & Operational Flow */}
         <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 flex flex-col justify-between min-w-0">
@@ -790,6 +832,7 @@ export const DashboardView: React.FC = () => {
                               {convPatient ? (
                                 <span
                                   onClick={() => openPatientProfile(convPatient.id)}
+                                  data-patient-hover-id={convPatient.id}
                                   className="text-indigo-700 hover:underline cursor-pointer"
                                   title="مشاهده پرونده رسمی"
                                 >
@@ -886,6 +929,7 @@ export const DashboardView: React.FC = () => {
                           <td className="py-3 px-3 whitespace-nowrap">
                             <p
                               onClick={() => openPatientProfile(apt.patientId)}
+                              data-patient-hover-id={apt.patientId}
                               className="font-bold text-slate-900 hover:text-indigo-600 hover:underline cursor-pointer transition-colors"
                               title="مشاهده پرونده بیمار"
                             >
@@ -984,162 +1028,370 @@ export const DashboardView: React.FC = () => {
           </div>
         </div>
 
-        {/* Table 2: Active Overdue Debts OR Handled/Settled Success Banner (Only shown if debts exist or were handled for this date) */}
+        {/* Table 2: Active Overdue Debts OR Handled/Settled Success Banner (Collapsible into compact "سررسیدها" names strip) */}
         {showDebtsSection && (
           hasActiveDues ? (
-            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 flex flex-col justify-between min-w-0">
+            <div
+              id="dashboard-debts-panel"
+              className={`bg-white rounded-2xl border shadow-2xs flex flex-col justify-between min-w-0 transition-all duration-300 ${
+                isDebtsCollapsed
+                  ? 'border-rose-200/80 p-3 space-y-2.5'
+                  : 'border-slate-200 p-4 space-y-3'
+              }`}
+            >
               <div>
-                <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-800">بدهی‌ها و مطالبات سررسیدشده</h3>
-                    <span className="px-2 py-0.5 bg-rose-50 text-rose-700 font-bold rounded-md text-xs">
-                      {toFarsiDigits(overdueDebtors.length)} پرونده
+                <div className={`flex items-center justify-between border-b border-slate-100 ${isDebtsCollapsed ? 'pb-2 mb-2' : 'pb-2.5 mb-3'} gap-2`}>
+                  <button
+                    type="button"
+                    onClick={toggleDebtsCollapsed}
+                    aria-expanded={!isDebtsCollapsed}
+                    aria-controls="dashboard-debts-content"
+                    title={isDebtsCollapsed ? 'باز کردن جدول کامل بدهی‌ها و مطالبات سررسیدشده' : 'جمع کردن به حالت خلاصه «سررسیدها»'}
+                    className={`group flex items-center gap-2 min-w-0 rounded-xl transition-colors cursor-pointer text-right ${
+                      isDebtsCollapsed
+                        ? 'w-full justify-between px-1.5 py-1 hover:bg-rose-50/70'
+                        : 'px-1.5 py-1 -mr-1.5 hover:bg-slate-50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        isDebtsCollapsed
+                          ? 'bg-rose-50 text-rose-600 group-hover:bg-rose-600 group-hover:text-white'
+                          : 'bg-slate-100 text-slate-600 group-hover:bg-rose-100 group-hover:text-rose-700'
+                      }`}>
+                        {isDebtsCollapsed ? (
+                          <PanelLeftOpen className="w-4 h-4" />
+                        ) : (
+                          <PanelLeftClose className="w-4 h-4" />
+                        )}
+                      </span>
+                      <h3
+                        id="dashboard-debts-heading"
+                        className={`font-bold text-slate-800 group-hover:text-rose-700 transition-colors truncate ${
+                          isDebtsCollapsed ? 'text-xs font-extrabold' : 'text-sm'
+                        }`}
+                      >
+                        {isDebtsCollapsed ? 'سررسیدها' : 'بدهی‌ها و مطالبات سررسیدشده'}
+                      </h3>
+                    </div>
+
+                    <span className="px-2 py-0.5 bg-rose-50 text-rose-700 border border-rose-200/70 font-bold rounded-md text-xs shrink-0">
+                      {isDebtsCollapsed
+                        ? toFarsiDigits(overdueDebtors.length)
+                        : `${toFarsiDigits(overdueDebtors.length)} پرونده`}
                     </span>
-                  </div>
-                  <span className="text-[11px] text-slate-400 font-medium">
-                    {isToday ? 'اقدام امروز' : `اقدام ${formatJalaliDateDisplay(selectedDate)}`}
-                  </span>
+                  </button>
+
+                  {!isDebtsCollapsed && (
+                    <span className="text-[11px] text-slate-400 font-medium shrink-0">
+                      {isToday ? 'اقدام امروز' : `اقدام ${formatJalaliDateDisplay(selectedDate)}`}
+                    </span>
+                  )}
                 </div>
 
-                <div className="overflow-x-auto max-h-[380px] overflow-y-auto rounded-xl border border-slate-100">
-                  <table className="w-full text-xs text-right border-collapse min-w-[500px]">
-                    <thead className="sticky top-0 bg-slate-50 z-10 shadow-2xs">
-                      <tr className="text-slate-600 font-bold border-b border-slate-200">
-                        <th className="py-2.5 px-3 whitespace-nowrap">بیمار و تماس</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">شماره پرونده</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">مطب</th>
-                        <th className="py-2.5 px-3 text-rose-700 whitespace-nowrap">باقیمانده</th>
-                        <th className="py-2.5 px-3 text-center whitespace-nowrap">عملیات</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
-                      {overdueDebtorRows.map(({ patient, liveRemainingDebt, targetTrx, targetPractice }) => {
+                <div id="dashboard-debts-content">
+                  {isDebtsCollapsed ? (
+                    <div
+                      role="region"
+                      aria-labelledby="dashboard-debts-heading"
+                      tabIndex={0}
+                      className="max-h-[380px] overflow-y-auto overscroll-contain rounded-xl border border-slate-100 divide-y divide-slate-100"
+                    >
+                      {overdueDebtorRows.map(({ patient, liveRemainingDebt, targetPractice }) => {
                         const isLaser = targetPractice === 'laser';
                         const isAesthetic = targetPractice === 'aesthetic';
-                        const rowClass = isLaser
-                          ? 'bg-fuchsia-100/70 hover:bg-fuchsia-100/90 border-r-4 border-r-fuchsia-600 text-fuchsia-950 font-medium'
+                        const isItemOpen = expandedDuePatientId === patient.id;
+                        const compactRowClass = isLaser
+                          ? 'bg-fuchsia-50/70 hover:bg-fuchsia-100/80 border-r-4 border-r-fuchsia-600'
                           : isAesthetic
-                            ? 'bg-purple-100/70 hover:bg-purple-100/90 border-r-4 border-r-purple-600 text-purple-950 font-medium'
-                            : 'bg-teal-100/70 hover:bg-teal-100/90 border-r-4 border-r-teal-600 text-teal-950 font-medium';
+                            ? 'bg-purple-50/70 hover:bg-purple-100/80 border-r-4 border-r-purple-600'
+                            : 'bg-teal-50/70 hover:bg-teal-100/80 border-r-4 border-r-teal-600';
 
                         return (
-                          <tr key={patient.id} className={`${rowClass} transition-colors`}>
-                            <td className="py-3 px-3 whitespace-nowrap">
-                              <p
-                                onClick={() => openPatientProfile(patient)}
-                                className="font-bold text-slate-900 hover:text-indigo-600 hover:underline cursor-pointer transition-colors"
-                                title="مشاهده پرونده بیمار"
-                              >
-                                {patient.name}
-                              </p>
-                              <p className="text-[11px] text-slate-600 font-semibold dir-ltr text-right">
-                                {toFarsiDigits(patient.mobile)}
-                              </p>
-                            </td>
-                            <td className="py-3 px-3 font-bold text-indigo-700 dir-ltr text-right whitespace-nowrap">
-                              {toFarsiDigits(getPatientFileNumberDisplay(patient, targetPractice))}
-                            </td>
-                            <td className="py-3 px-3 whitespace-nowrap">
-                              {isAesthetic ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-900 text-[10px] font-bold">
-                                  <Sparkles className="w-3 h-3 text-purple-700" />
-                                  <span>زیبایی</span>
-                                </span>
-                              ) : (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-200/80 text-teal-900 text-[10px] font-bold">
-                                  <Stethoscope className="w-3 h-3 text-teal-700" />
-                                  <span>دندانپزشکی</span>
-                                </span>
-                              )}
-                            </td>
-                            <td className="py-3 px-3 font-black text-rose-700 text-xs whitespace-nowrap">
-                              {formatCurrency(liveRemainingDebt)}
-                            </td>
-                            <td className="py-3 px-3 text-center whitespace-nowrap">
-                              <div className="flex items-center justify-center gap-1">
-                                <button
-                                  onClick={() => openPaymentCollection(patient, targetTrx || null, targetPractice)}
-                                  className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
-                                  title="ثبت دریافت وجه"
-                                >
-                                  <CreditCard className="w-3.5 h-3.5" />
-                                  <span>ثبت پرداخت</span>
-                                </button>
+                          <div key={patient.id} className={`transition-colors ${compactRowClass}`}>
+                            <button
+                              type="button"
+                              aria-expanded={isItemOpen}
+                              onClick={() =>
+                                setExpandedDuePatientId(prev => (prev === patient.id ? null : patient.id))
+                              }
+                              className="w-full text-right px-3 py-2.5 text-xs font-bold text-slate-800 hover:text-indigo-700 transition-colors flex items-center justify-between gap-1.5 cursor-pointer select-none"
+                            >
+                              <span className="truncate">{patient.name}</span>
+                              <ChevronDown
+                                className={`w-3.5 h-3.5 text-slate-400 shrink-0 transition-transform duration-200 ${
+                                  isItemOpen ? 'rotate-180 text-rose-600' : ''
+                                }`}
+                              />
+                            </button>
+
+                            <div
+                              className={`grid transition-all duration-200 ease-out ${
+                                isItemOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                              }`}
+                            >
+                              <div className="overflow-hidden">
+                                <div className="px-3 pb-2.5 pt-0.5">
+                                  <div className="bg-white/90 border border-rose-200/80 rounded-lg px-2.5 py-1.5 text-center shadow-2xs">
+                                    <span className="text-xs font-black text-rose-700 dir-ltr inline-block">
+                                      {formatCurrency(liveRemainingDebt)}
+                                    </span>
+                                  </div>
+                                </div>
                               </div>
-                            </td>
-                          </tr>
+                            </div>
+                          </div>
                         );
                       })}
-                    </tbody>
-                  </table>
+                    </div>
+                  ) : (
+                    <div
+                      role="region"
+                      aria-labelledby="dashboard-debts-heading"
+                      tabIndex={0}
+                      className="overflow-x-auto max-h-[380px] overflow-y-auto overscroll-contain rounded-xl border border-slate-100"
+                    >
+                      <table className="w-full text-xs text-right border-collapse min-w-[500px]">
+                        <thead className="sticky top-0 bg-slate-50 z-10 shadow-2xs">
+                          <tr className="text-slate-600 font-bold border-b border-slate-200">
+                            <th className="py-2.5 px-3 whitespace-nowrap">بیمار و تماس</th>
+                            <th className="py-2.5 px-3 whitespace-nowrap">شماره پرونده</th>
+                            <th className="py-2.5 px-3 whitespace-nowrap">مطب</th>
+                            <th className="py-2.5 px-3 text-rose-700 whitespace-nowrap">باقیمانده</th>
+                            <th className="py-2.5 px-3 text-center whitespace-nowrap">عملیات</th>
+                          </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 font-medium">
+                          {overdueDebtorRows.map(({ patient, liveRemainingDebt, targetTrx, targetPractice }) => {
+                            const isLaser = targetPractice === 'laser';
+                            const isAesthetic = targetPractice === 'aesthetic';
+                            const rowClass = isLaser
+                              ? 'bg-fuchsia-100/70 hover:bg-fuchsia-100/90 border-r-4 border-r-fuchsia-600 text-fuchsia-950 font-medium'
+                              : isAesthetic
+                                ? 'bg-purple-100/70 hover:bg-purple-100/90 border-r-4 border-r-purple-600 text-purple-950 font-medium'
+                                : 'bg-teal-100/70 hover:bg-teal-100/90 border-r-4 border-r-teal-600 text-teal-950 font-medium';
+
+                            return (
+                              <tr key={patient.id} className={`${rowClass} transition-colors`}>
+                                <td className="py-3 px-3 whitespace-nowrap">
+                                  <p
+                                    onClick={() => openPatientProfile(patient)}
+                                    data-patient-hover-id={patient.id}
+                                    className="font-bold text-slate-900 hover:text-indigo-600 hover:underline cursor-pointer transition-colors"
+                                    title="مشاهده پرونده بیمار"
+                                  >
+                                    {patient.name}
+                                  </p>
+                                  <p className="text-[11px] text-slate-600 font-semibold dir-ltr text-right">
+                                    {toFarsiDigits(patient.mobile)}
+                                  </p>
+                                </td>
+                                <td className="py-3 px-3 font-bold text-indigo-700 dir-ltr text-right whitespace-nowrap">
+                                  {toFarsiDigits(getPatientFileNumberDisplay(patient, targetPractice))}
+                                </td>
+                                <td className="py-3 px-3 whitespace-nowrap">
+                                  {isLaser ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-fuchsia-200/80 text-fuchsia-900 text-[10px] font-bold">
+                                      <Zap className="w-3 h-3 text-fuchsia-700" />
+                                      <span>مطب ۳ - لیزر</span>
+                                    </span>
+                                  ) : isAesthetic ? (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-purple-200/80 text-purple-900 text-[10px] font-bold">
+                                      <Sparkles className="w-3 h-3 text-purple-700" />
+                                      <span>زیبایی</span>
+                                    </span>
+                                  ) : (
+                                    <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-200/80 text-teal-900 text-[10px] font-bold">
+                                      <Stethoscope className="w-3 h-3 text-teal-700" />
+                                      <span>دندانپزشکی</span>
+                                    </span>
+                                  )}
+                                </td>
+                                <td className="py-3 px-3 font-black text-rose-700 text-xs whitespace-nowrap">
+                                  {formatCurrency(liveRemainingDebt)}
+                                </td>
+                                <td className="py-3 px-3 text-center whitespace-nowrap">
+                                  <div className="flex items-center justify-center gap-1">
+                                    <button
+                                      onClick={() => openPaymentCollection(patient, targetTrx || null, targetPractice)}
+                                      className="px-2.5 py-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold rounded-lg text-xs shadow-2xs transition-colors flex items-center gap-1 cursor-pointer"
+                                      title="ثبت دریافت وجه"
+                                    >
+                                      <CreditCard className="w-3.5 h-3.5" />
+                                      <span>ثبت پرداخت</span>
+                                    </button>
+                                  </div>
+                                </td>
+                              </tr>
+                            );
+                          })}
+                        </tbody>
+                      </table>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
           ) : (
             /* Handled / Settled Status Card: All due items for this date have been handled by the secretary */
-            <div className="bg-white rounded-2xl border border-emerald-200/90 shadow-2xs p-4 space-y-3 flex flex-col justify-between min-w-0 animate-in fade-in duration-200">
+            <div
+              id="dashboard-debts-panel"
+              className={`bg-white rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col justify-between min-w-0 animate-in fade-in duration-200 transition-all ${
+                isDebtsCollapsed ? 'p-3 space-y-2.5' : 'p-4 space-y-3'
+              }`}
+            >
               <div>
-                <div className="flex items-center justify-between border-b border-emerald-100 pb-2.5 mb-3">
-                  <div className="flex items-center gap-2">
-                    <h3 className="text-sm font-bold text-slate-800">بدهی‌ها و مطالبات سررسیدشده</h3>
-                    <span className="px-2.5 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded-md text-xs flex items-center gap-1">
+                <div className={`flex items-center justify-between border-b border-emerald-100 ${isDebtsCollapsed ? 'pb-2 mb-2' : 'pb-2.5 mb-3'} gap-2`}>
+                  <button
+                    type="button"
+                    onClick={toggleDebtsCollapsed}
+                    aria-expanded={!isDebtsCollapsed}
+                    aria-controls="dashboard-debts-content"
+                    title={isDebtsCollapsed ? 'باز کردن جزئیات سررسیدهای رسیدگی‌شده' : 'جمع کردن به حالت خلاصه «سررسیدها»'}
+                    className={`group flex items-center gap-2 min-w-0 rounded-xl transition-colors cursor-pointer text-right ${
+                      isDebtsCollapsed
+                        ? 'w-full justify-between px-1.5 py-1 hover:bg-emerald-50/70'
+                        : 'px-1.5 py-1 -mr-1.5 hover:bg-emerald-50/50'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <span className={`w-7 h-7 rounded-lg flex items-center justify-center shrink-0 transition-colors ${
+                        isDebtsCollapsed
+                          ? 'bg-emerald-50 text-emerald-600 group-hover:bg-emerald-600 group-hover:text-white'
+                          : 'bg-emerald-50 text-emerald-700 group-hover:bg-emerald-100'
+                      }`}>
+                        {isDebtsCollapsed ? (
+                          <PanelLeftOpen className="w-4 h-4" />
+                        ) : (
+                          <PanelLeftClose className="w-4 h-4" />
+                        )}
+                      </span>
+                      <h3
+                        id="dashboard-debts-heading"
+                        className={`font-bold text-slate-800 group-hover:text-emerald-700 transition-colors truncate ${
+                          isDebtsCollapsed ? 'text-xs font-extrabold' : 'text-sm'
+                        }`}
+                      >
+                        {isDebtsCollapsed ? 'سررسیدها' : 'بدهی‌ها و مطالبات سررسیدشده'}
+                      </h3>
+                    </div>
+
+                    <span className="px-2 py-0.5 bg-emerald-100 text-emerald-800 font-extrabold rounded-md text-xs flex items-center gap-1 shrink-0">
                       <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>رسیدگی‌شده ({toFarsiDigits(settledDebtorsToday.length)})</span>
+                      <span>
+                        {isDebtsCollapsed
+                          ? toFarsiDigits(settledDebtorsToday.length)
+                          : `رسیدگی‌شده (${toFarsiDigits(settledDebtorsToday.length)})`}
+                      </span>
                     </span>
-                  </div>
-                  <span className="text-[11px] text-emerald-700 font-bold">
-                    {isToday ? 'اقدام امروز' : `اقدام ${formatJalaliDateDisplay(selectedDate)}`}
-                  </span>
+                  </button>
+
+                  {!isDebtsCollapsed && (
+                    <span className="text-[11px] text-emerald-700 font-bold shrink-0">
+                      {isToday ? 'اقدام امروز' : `اقدام ${formatJalaliDateDisplay(selectedDate)}`}
+                    </span>
+                  )}
                 </div>
 
-                <div className="p-4 bg-emerald-50/70 border border-emerald-200/70 rounded-2xl flex items-center gap-3.5 mb-3.5">
-                  <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
-                    <CheckCircle2 className="w-5 h-5" />
-                  </div>
-                  <div>
-                    <h4 className="text-xs font-black text-emerald-950">
-                      کلیه مطالبات سررسیدشده این تاریخ رسیدگی و تسویه شدند
-                    </h4>
-                    <p className="text-[11px] text-emerald-800 mt-0.5 leading-relaxed">
-                      موارد سررسید امروز توسط منشی پیگیری و تسویه شده‌اند و هیچ بدهی معوق یا سررسیدشده‌ای برای این تاریخ باقی نمانده است.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="overflow-x-auto max-h-[290px] overflow-y-auto rounded-xl border border-slate-100">
-                  <table className="w-full text-xs text-right border-collapse">
-                    <thead className="sticky top-0 bg-slate-50 z-10 shadow-2xs">
-                      <tr className="text-slate-600 font-bold border-b border-slate-200 text-[11px]">
-                        <th className="py-2.5 px-3 whitespace-nowrap">نام بیمار</th>
-                        <th className="py-2.5 px-3 whitespace-nowrap">شماره تماس</th>
-                        <th className="py-2.5 px-3 text-center whitespace-nowrap">وضعیت رسیدگی</th>
-                      </tr>
-                    </thead>
-                    <tbody className="divide-y divide-slate-100 font-medium">
-                      {settledDebtorsToday.map((patient) => (
-                        <tr key={patient.id} className="hover:bg-slate-50/80 transition-colors">
-                          <td className="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
-                            <span
-                              onClick={() => openPatientProfile(patient)}
-                              className="hover:text-indigo-600 hover:underline cursor-pointer"
-                              title="مشاهده پرونده بیمار"
+                <div id="dashboard-debts-content">
+                  {isDebtsCollapsed ? (
+                    <div
+                      role="region"
+                      aria-labelledby="dashboard-debts-heading"
+                      tabIndex={0}
+                      className="max-h-[380px] overflow-y-auto overscroll-contain rounded-xl border border-emerald-100 divide-y divide-emerald-100/70"
+                    >
+                      {settledDebtorsToday.map((patient) => {
+                        const isItemOpen = expandedDuePatientId === patient.id;
+                        return (
+                          <div key={patient.id} className="bg-emerald-50/40 hover:bg-emerald-50 border-r-4 border-r-emerald-500 transition-colors">
+                            <button
+                              type="button"
+                              aria-expanded={isItemOpen}
+                              onClick={() =>
+                                setExpandedDuePatientId(prev => (prev === patient.id ? null : patient.id))
+                              }
+                              className="w-full text-right px-3 py-2.5 text-xs font-bold text-slate-800 hover:text-emerald-800 transition-colors flex items-center justify-between gap-1.5 cursor-pointer select-none"
                             >
-                              {patient.name}
-                            </span>
-                          </td>
-                          <td className="py-2.5 px-3 text-slate-600 font-semibold dir-ltr text-right whitespace-nowrap">
-                            {toFarsiDigits(patient.mobile)}
-                          </td>
-                          <td className="py-2.5 px-3 text-center whitespace-nowrap">
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] border border-emerald-200">
-                              <CheckCircle2 className="w-3 h-3 text-emerald-600" />
-                              <span>رسیدگی و تسویه شد</span>
-                            </span>
-                          </td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
+                              <span className="truncate">{patient.name}</span>
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                            </button>
+                            <div
+                              className={`grid transition-all duration-200 ease-out ${
+                                isItemOpen ? 'grid-rows-[1fr] opacity-100' : 'grid-rows-[0fr] opacity-0'
+                              }`}
+                            >
+                              <div className="overflow-hidden">
+                                <div className="px-3 pb-2.5 pt-0.5">
+                                  <div className="bg-white/90 border border-emerald-200/80 rounded-lg px-2.5 py-1 text-center text-[11px] font-bold text-emerald-700">
+                                    تسویه کامل (۰ تومان)
+                                  </div>
+                                </div>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  ) : (
+                    <>
+                      <div className="p-4 bg-emerald-50/70 border border-emerald-200/70 rounded-2xl flex items-center gap-3.5 mb-3.5">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-600 text-white flex items-center justify-center shrink-0 shadow-2xs">
+                          <CheckCircle2 className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <h4 className="text-xs font-black text-emerald-950">
+                            کلیه مطالبات سررسیدشده این تاریخ رسیدگی و تسویه شدند
+                          </h4>
+                          <p className="text-[11px] text-emerald-800 mt-0.5 leading-relaxed">
+                            موارد سررسید امروز توسط منشی پیگیری و تسویه شده‌اند و هیچ بدهی معوق یا سررسیدشده‌ای برای این تاریخ باقی نمانده است.
+                          </p>
+                        </div>
+                      </div>
+
+                      <div
+                        role="region"
+                        aria-labelledby="dashboard-debts-heading"
+                        tabIndex={0}
+                        className="overflow-x-auto max-h-[290px] overflow-y-auto overscroll-contain rounded-xl border border-slate-100"
+                      >
+                        <table className="w-full text-xs text-right border-collapse">
+                          <thead className="sticky top-0 bg-slate-50 z-10 shadow-2xs">
+                            <tr className="text-slate-600 font-bold border-b border-slate-200 text-[11px]">
+                              <th className="py-2.5 px-3 whitespace-nowrap">نام بیمار</th>
+                              <th className="py-2.5 px-3 whitespace-nowrap">شماره تماس</th>
+                              <th className="py-2.5 px-3 text-center whitespace-nowrap">وضعیت رسیدگی</th>
+                            </tr>
+                          </thead>
+                          <tbody className="divide-y divide-slate-100 font-medium">
+                            {settledDebtorsToday.map((patient) => (
+                              <tr key={patient.id} className="hover:bg-slate-50/80 transition-colors">
+                                <td className="py-2.5 px-3 font-bold text-slate-800 whitespace-nowrap">
+                                  <span
+                                    onClick={() => openPatientProfile(patient)}
+                                    data-patient-hover-id={patient.id}
+                                    className="hover:text-indigo-600 hover:underline cursor-pointer"
+                                    title="مشاهده پرونده بیمار"
+                                  >
+                                    {patient.name}
+                                  </span>
+                                </td>
+                                <td className="py-2.5 px-3 text-slate-600 font-semibold dir-ltr text-right whitespace-nowrap">
+                                  {toFarsiDigits(patient.mobile)}
+                                </td>
+                                <td className="py-2.5 px-3 text-center whitespace-nowrap">
+                                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-emerald-100 text-emerald-800 font-bold text-[10px] border border-emerald-200">
+                                    <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                                    <span>رسیدگی و تسویه شد</span>
+                                  </span>
+                                </td>
+                              </tr>
+                            ))}
+                          </tbody>
+                        </table>
+                      </div>
+                    </>
+                  )}
                 </div>
               </div>
             </div>

@@ -33,8 +33,15 @@ import { ColorTestLab } from './components/dashboard/ColorTestLab';
 import { AnimationTestLab } from './components/dashboard/AnimationTestLab';
 import { DepositDetailModal } from './components/modals/DepositDetailModal';
 import { RouteNotFoundView } from './components/common/RouteNotFoundView';
+import { GlobalClickRipple } from './components/common/GlobalClickRipple';
+import { GlobalHoverCardLayer } from './components/common/GlobalHoverCardLayer';
 import { useHashRoute, navigate } from './router/hashRouter';
 import { Loader2 } from 'lucide-react';
+
+const ClinicHoverCardBridge: React.FC = () => {
+  const { patients } = useClinic();
+  return <GlobalHoverCardLayer patients={patients} />;
+};
 
 interface SecretaryContentProps {
   currentUser: AuthUser;
@@ -316,11 +323,15 @@ export default function App() {
   // If not logged in -> ALWAYS render LoginPage
   if (!currentUser) {
     return (
-      <LoginPage
-        onLoginSuccess={(user) => {
-          setCurrentUser(user);
-        }}
-      />
+      <>
+        <GlobalClickRipple />
+        <GlobalHoverCardLayer />
+        <LoginPage
+          onLoginSuccess={(user) => {
+            setCurrentUser(user);
+          }}
+        />
+      </>
     );
   }
 
@@ -328,6 +339,8 @@ export default function App() {
   if (currentUser.role === 'doctor') {
     return (
       <ClinicProvider>
+        <GlobalClickRipple />
+        <ClinicHoverCardBridge />
         <div className="min-h-screen bg-slate-50 flex flex-col font-vazirmatn text-slate-800 antialiased selection:bg-teal-500 selection:text-white">
           <TopBar currentUser={currentUser} onLogout={handleLogout} />
           <main className="flex-1 p-4 md:p-6 max-w-[1600px] w-full mx-auto min-w-0">
@@ -342,6 +355,8 @@ export default function App() {
   if (route.panel === 'patient_profile' && route.patientId) {
     return (
       <ClinicProvider>
+        <GlobalClickRipple />
+        <ClinicHoverCardBridge />
         <StandalonePatientProfile patientId={route.patientId} />
       </ClinicProvider>
     );
@@ -350,6 +365,8 @@ export default function App() {
   // If Secretary -> render Secretary Workspace with ClinicProvider
   return (
     <ClinicProvider>
+      <GlobalClickRipple />
+      <ClinicHoverCardBridge />
       <SecretaryMainContent
         currentUser={currentUser}
         onLogout={handleLogout}
