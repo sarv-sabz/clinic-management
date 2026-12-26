@@ -14,11 +14,14 @@ import {
   Clock,
   PanelLeftClose,
   PanelLeftOpen,
+  PanelRightClose,
   ChevronDown
 } from 'lucide-react';
 import { useClinic, hasPracticeMembership, getPatientFileNumberDisplay } from '../../context/ClinicContext';
 import { formatCurrency, toFarsiDigits, getTodayJalaliDate, toEnglishDigits, formatJalaliDateDisplay } from '../../utils/persianUtils';
 import { navigate } from '../../router/hashRouter';
+import { GravityStarsBackground } from '../common/GravityStarsBackground';
+import { PracticeDailySummaryCard } from './PracticeDailySummaryCard';
 import type { PresenceStatus, Appointment, WalkInVisit, Patient, FinancialTransaction } from '../../types';
 
 export const DashboardView: React.FC = () => {
@@ -41,6 +44,27 @@ export const DashboardView: React.FC = () => {
     dashboardDate,
     setPendingUnattendedTab
   } = useClinic();
+
+  // Collapsible state for the right-side Appointments ("نوبت‌های امروز") panel
+  const [isAppointmentsCollapsed, setIsAppointmentsCollapsed] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('clinic_dashboard_appointments_collapsed') === 'true';
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleAppointmentsCollapsed = () => {
+    setIsAppointmentsCollapsed(prev => {
+      const next = !prev;
+      try {
+        localStorage.setItem('clinic_dashboard_appointments_collapsed', String(next));
+      } catch {
+        // ignore storage errors
+      }
+      return next;
+    });
+  };
 
   // Collapsible state for the left-side Overdue Debts ("سررسیدها") panel
   const [isDebtsCollapsed, setIsDebtsCollapsed] = useState<boolean>(() => {
@@ -532,8 +556,26 @@ export const DashboardView: React.FC = () => {
     );
   };
 
+  // Gravity stars are vibrant & mouse-interactive only when both operational tables are collapsed
+  const isAnyTableExpanded = !isAppointmentsCollapsed || (showDebtsSection && !isDebtsCollapsed);
+
   return (
-    <div className="space-y-5 pb-12">
+    <div className="relative min-h-[calc(100vh-105px)] pb-12">
+      {/* Interactive Gravity Stars Canvas Background */}
+      <GravityStarsBackground
+        interactive={!isAnyTableExpanded}
+        dimmed={isAnyTableExpanded}
+        starsCount={68}
+        starsSize={2.3}
+        starsOpacity={0.72}
+        glowIntensity={11}
+        movementSpeed={0.28}
+        mouseInfluence={140}
+        gravityStrength={80}
+        className="absolute inset-0 -inset-x-3 sm:-inset-x-4 md:-inset-x-6 -top-3 sm:-top-4 md:-top-6 z-0 rounded-2xl"
+      />
+
+      <div className="relative z-10 space-y-5">
 
       {/* Operational Summary Cards (Fully Clickable & Interactive with Upward Reveal) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
@@ -757,30 +799,57 @@ export const DashboardView: React.FC = () => {
 
       </div>
 
-      {/* Main Operational Tables Grid — Responsive (Full width when no debts exist, 2 columns if debts exist, or wide + compact 220px strip when debts collapsed) */}
+      {/* Main Operational Tables Grid — Symmetrical 240px collapsed boxes ("نوبت‌های روز" on right, "سررسیدها" on left) with open center for Gravity Stars */}
       <div
         className={`grid grid-cols-1 ${
           showDebtsSection
-            ? isDebtsCollapsed
-              ? 'xl:grid-cols-[minmax(0,1fr)_220px]'
-              : '2xl:grid-cols-2'
-            : ''
+            ? isAppointmentsCollapsed && isDebtsCollapsed
+              ? 'xl:grid-cols-[240px_minmax(0,1fr)_240px]'
+              : !isAppointmentsCollapsed && isDebtsCollapsed
+                ? 'xl:grid-cols-[minmax(0,1fr)_240px]'
+                : isAppointmentsCollapsed && !isDebtsCollapsed
+                  ? 'xl:grid-cols-[240px_minmax(0,1fr)]'
+                  : '2xl:grid-cols-2'
+            : isAppointmentsCollapsed
+              ? 'xl:grid-cols-[240px_minmax(0,1fr)]'
+              : ''
         } gap-5 min-w-0 items-start transition-all duration-300`}
       >
 
-        {/* Table 1: Today's Appointments & Operational Flow */}
-        <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 flex flex-col justify-between min-w-0">
+        {/* Table 1: Today's Appointments (Full Table OR Symmetrical Collapsed "نوبت‌های روز" Box) */}
+        {isAppointmentsCollapsed ? (
+          <PracticeDailySummaryCard
+            selectedDateLabel={formatJalaliDateDisplay(selectedDate)}
+            isToday={isToday}
+            normSelectedDate={normSelectedDate}
+            appointments={appointments}
+            walkInVisits={walkInVisits}
+            transactions={transactions}
+            serviceTrxsByAppointmentId={trxIndex.serviceTrxsByAppointmentId}
+            onExpand={toggleAppointmentsCollapsed}
+          />
+        ) : (
+        <div className="bg-white/92 backdrop-blur-xs rounded-2xl border border-slate-200 shadow-2xs p-4 space-y-3 flex flex-col justify-between min-w-0">
           <div>
-            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3">
-              <div className="flex items-center gap-2">
-                <h3 className="text-sm font-bold text-slate-800">
+            <div className="flex items-center justify-between border-b border-slate-100 pb-2.5 mb-3 gap-2">
+              <button
+                type="button"
+                onClick={toggleAppointmentsCollapsed}
+                aria-expanded={true}
+                title="جمع کردن جدول به حالت خلاصه ۳ مطب"
+                className="group flex items-center gap-2 min-w-0 rounded-xl px-1.5 py-1 -mr-1.5 hover:bg-slate-50 transition-colors cursor-pointer text-right"
+              >
+                <span className="w-7 h-7 rounded-lg bg-slate-100 text-slate-600 group-hover:bg-indigo-100 group-hover:text-indigo-700 flex items-center justify-center shrink-0 transition-colors">
+                  <PanelRightClose className="w-4 h-4" />
+                </span>
+                <h3 className="text-sm font-bold text-slate-800 group-hover:text-indigo-700 transition-colors truncate">
                   {isToday ? 'نوبت‌های امروز' : `نوبت‌های ${formatJalaliDateDisplay(selectedDate)}`}
                 </h3>
-                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 font-bold rounded-md text-xs">
+                <span className="px-2 py-0.5 bg-indigo-50 text-indigo-700 font-bold rounded-md text-xs shrink-0">
                   {toFarsiDigits(combinedTodayFlow.length)} نوبت و مراجع
                 </span>
-              </div>
-              <span className="text-[11px] text-slate-400 font-medium">
+              </button>
+              <span className="text-[11px] text-slate-400 font-medium shrink-0">
                 {isToday ? 'جریان عملیاتی امروز' : `جریان عملیاتی ${formatJalaliDateDisplay(selectedDate)}`}
               </span>
             </div>
@@ -1027,13 +1096,19 @@ export const DashboardView: React.FC = () => {
             )}
           </div>
         </div>
+        )}
+
+        {/* Transparent center spacer when BOTH panels are collapsed so they sit symmetrically at far right & far left */}
+        {showDebtsSection && isAppointmentsCollapsed && isDebtsCollapsed && (
+          <div aria-hidden="true" className="hidden xl:block pointer-events-none" />
+        )}
 
         {/* Table 2: Active Overdue Debts OR Handled/Settled Success Banner (Collapsible into compact "سررسیدها" names strip) */}
         {showDebtsSection && (
           hasActiveDues ? (
             <div
               id="dashboard-debts-panel"
-              className={`bg-white rounded-2xl border shadow-2xs flex flex-col justify-between min-w-0 transition-all duration-300 ${
+              className={`bg-white/92 backdrop-blur-xs rounded-2xl border shadow-2xs flex flex-col justify-between min-w-0 transition-all duration-300 ${
                 isDebtsCollapsed
                   ? 'border-rose-200/80 p-3 space-y-2.5'
                   : 'border-slate-200 p-4 space-y-3'
@@ -1095,7 +1170,7 @@ export const DashboardView: React.FC = () => {
                       role="region"
                       aria-labelledby="dashboard-debts-heading"
                       tabIndex={0}
-                      className="max-h-[380px] overflow-y-auto overscroll-contain rounded-xl border border-slate-100 divide-y divide-slate-100"
+                      className="h-[186px] overflow-y-auto overscroll-contain rounded-xl border border-slate-100 divide-y divide-slate-100"
                     >
                       {overdueDebtorRows.map(({ patient, liveRemainingDebt, targetPractice }) => {
                         const isLaser = targetPractice === 'laser';
@@ -1236,7 +1311,7 @@ export const DashboardView: React.FC = () => {
             /* Handled / Settled Status Card: All due items for this date have been handled by the secretary */
             <div
               id="dashboard-debts-panel"
-              className={`bg-white rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col justify-between min-w-0 animate-in fade-in duration-200 transition-all ${
+              className={`bg-white/92 backdrop-blur-xs rounded-2xl border border-emerald-200/90 shadow-2xs flex flex-col justify-between min-w-0 animate-in fade-in duration-200 transition-all ${
                 isDebtsCollapsed ? 'p-3 space-y-2.5' : 'p-4 space-y-3'
               }`}
             >
@@ -1299,7 +1374,7 @@ export const DashboardView: React.FC = () => {
                       role="region"
                       aria-labelledby="dashboard-debts-heading"
                       tabIndex={0}
-                      className="max-h-[380px] overflow-y-auto overscroll-contain rounded-xl border border-emerald-100 divide-y divide-emerald-100/70"
+                      className="h-[186px] overflow-y-auto overscroll-contain rounded-xl border border-emerald-100 divide-y divide-emerald-100/70"
                     >
                       {settledDebtorsToday.map((patient) => {
                         const isItemOpen = expandedDuePatientId === patient.id;
@@ -1400,6 +1475,7 @@ export const DashboardView: React.FC = () => {
 
       </div>
 
+      </div>
     </div>
   );
 };
