@@ -1,4 +1,5 @@
 import { getActivityLogs, buildSecretaryReportExcelBuffer } from '../audit/audit.service.js';
+import { buildFinancialMasterExcelBuffer } from './financialMasterExcel.service.js';
 import { FastifyInstance } from 'fastify';
 import { db, sqlite } from '../../config/database.js';
 import { financialObligations, paymentReceipts } from '../../db/schema/finance.js';
@@ -1399,6 +1400,36 @@ export async function doctorRouter(fastify: FastifyInstance) {
       return reply.status(500).send({
         success: false,
         error: 'خطا در تولید فایل اکسل گزارشات'
+      });
+    }
+  });
+
+  // GET /api/doctor/financial-master-excel (Download 5-Sheet Cash-Basis Financial Master Excel)
+  fastify.get('/financial-master-excel', async (request, reply) => {
+    try {
+      const query = request.query as {
+        date?: string;
+        startDate?: string;
+        endDate?: string;
+      };
+
+      const { buffer, filename } = await buildFinancialMasterExcelBuffer({
+        date: query.date,
+        startDate: query.startDate,
+        endDate: query.endDate
+      });
+
+      reply
+        .header('Content-Type', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet')
+        .header('Content-Disposition', `attachment; filename="${filename}"`)
+        .header('Cache-Control', 'no-store');
+
+      return reply.send(buffer);
+    } catch (err: any) {
+      fastify.log.error(err);
+      return reply.status(500).send({
+        success: false,
+        error: 'خطا در تولید فایل اکسل گزارش مالی جامع (۵ شیت)'
       });
     }
   });

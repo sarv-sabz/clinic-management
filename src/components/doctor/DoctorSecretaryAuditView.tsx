@@ -45,6 +45,7 @@ export const DoctorSecretaryAuditView: React.FC<DoctorSecretaryAuditViewProps> =
   const [searchTerm, setSearchTerm] = useState('');
   const [isLoading, setIsLoading] = useState(false);
   const [isExportingExcel, setIsExportingExcel] = useState(false);
+  const [isExportingFinancialMaster, setIsExportingFinancialMaster] = useState(false);
   const [selectedLogDetail, setSelectedLogDetail] = useState<any | null>(null);
 
   // Data states from API
@@ -83,6 +84,18 @@ export const DoctorSecretaryAuditView: React.FC<DoctorSecretaryAuditViewProps> =
     setEndDate(today);
   };
 
+  const handleSelectCurrentMonth = () => {
+    const m = moment().locale('fa');
+    setStartDate(toEnglishDigits(m.clone().startOf('jMonth').format('YYYY-MM-DD')));
+    setEndDate(toEnglishDigits(m.clone().endOf('jMonth').format('YYYY-MM-DD')));
+  };
+
+  const handleSelectPreviousMonth = () => {
+    const m = moment().locale('fa').subtract(1, 'jMonth');
+    setStartDate(toEnglishDigits(m.clone().startOf('jMonth').format('YYYY-MM-DD')));
+    setEndDate(toEnglishDigits(m.clone().endOf('jMonth').format('YYYY-MM-DD')));
+  };
+
   const handleExportExcel = async () => {
     try {
       setIsExportingExcel(true);
@@ -96,6 +109,20 @@ export const DoctorSecretaryAuditView: React.FC<DoctorSecretaryAuditViewProps> =
       alert(err?.message || 'خطا در دریافت فایل اکسل گزارشات');
     } finally {
       setIsExportingExcel(false);
+    }
+  };
+
+  const handleExportFinancialMasterExcel = async () => {
+    try {
+      setIsExportingFinancialMaster(true);
+      await doctorApi.exportFinancialMasterExcel({
+        ...dateParams
+      });
+    } catch (err: any) {
+      console.error('Financial master Excel export failed:', err);
+      alert(err?.message || 'خطا در دریافت فایل اکسل گزارش مالی جامع');
+    } finally {
+      setIsExportingFinancialMaster(false);
     }
   };
 
@@ -444,11 +471,29 @@ export const DoctorSecretaryAuditView: React.FC<DoctorSecretaryAuditViewProps> =
             className="px-3 py-2 rounded-xl bg-slate-100 hover:bg-teal-50 text-slate-700 hover:text-teal-700 border border-slate-200 hover:border-teal-300 text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shrink-0"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>حذف تاریخ (امروز)</span>
+            <span>امروز</span>
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSelectCurrentMonth}
+            title="انتخاب کل ماه جاری شمسی"
+            className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-300 text-xs font-bold transition-all cursor-pointer shrink-0"
+          >
+            ماه جاری
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSelectPreviousMonth}
+            title="انتخاب کل ماه گذشته شمسی"
+            className="px-2.5 py-2 rounded-xl bg-slate-100 hover:bg-indigo-50 text-slate-700 hover:text-indigo-700 border border-slate-200 hover:border-indigo-300 text-xs font-bold transition-all cursor-pointer shrink-0"
+          >
+            ماه قبل
           </button>
         </div>
 
-        {/* Category Selector & Excel Export Icon */}
+        {/* Category Selector & Excel Export Icons */}
         <div className="flex flex-wrap items-center gap-2.5">
           <div className="flex items-center gap-2 flex-1 sm:flex-initial">
             <Filter className="w-4 h-4 text-teal-600 shrink-0" />
@@ -468,13 +513,24 @@ export const DoctorSecretaryAuditView: React.FC<DoctorSecretaryAuditViewProps> =
 
           <button
             type="button"
+            onClick={handleExportFinancialMasterExcel}
+            disabled={isExportingFinancialMaster}
+            title="خروجی ۵ شیته مالی (گزارش مالی نقدی، عدم تسویه‌ها از ابتدا، خلاصه گزارش، روزانه دندانپزشکی، روزانه زیبایی و لیزر با فرمول زنده)"
+            className="px-3.5 py-2 rounded-xl bg-[#1E3A5F] hover:bg-[#162d4a] text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm disabled:opacity-60 shrink-0"
+          >
+            <FileSpreadsheet className={`w-4 h-4 text-amber-300 ${isExportingFinancialMaster ? 'animate-pulse' : ''}`} />
+            <span>{isExportingFinancialMaster ? 'در حال ساخت گزارش مالی...' : 'گزارش مالی جامع (۵ شیت)'}</span>
+          </button>
+
+          <button
+            type="button"
             onClick={handleExportExcel}
             disabled={isExportingExcel}
-            title="دریافت اکسل گزارشات بازه انتخابی"
+            title="دریافت اکسل عملکرد و مراجعات منشی‌ها در بازه انتخابی"
             className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer shadow-sm disabled:opacity-60 shrink-0"
           >
             <FileSpreadsheet className={`w-4 h-4 ${isExportingExcel ? 'animate-pulse' : ''}`} />
-            <span>{isExportingExcel ? 'در حال ساخت اکسل...' : 'دریافت اکسل گزارشات'}</span>
+            <span>{isExportingExcel ? 'در حال ساخت اکسل...' : 'اکسل عملکرد منشی‌ها'}</span>
           </button>
         </div>
       </div>

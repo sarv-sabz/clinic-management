@@ -546,5 +546,52 @@ export const doctorApi = {
     link.click();
     link.remove();
     window.URL.revokeObjectURL(url);
+  },
+
+  exportFinancialMasterExcel: async (params?: {
+    date?: string;
+    startDate?: string;
+    endDate?: string;
+  }): Promise<void> => {
+    const query = new URLSearchParams();
+    if (params?.date) query.append('date', params.date);
+    if (params?.startDate) query.append('startDate', params.startDate);
+    if (params?.endDate) query.append('endDate', params.endDate);
+    const qs = query.toString() ? `?${query.toString()}` : '';
+
+    const headers: Record<string, string> = {};
+    const token = typeof window !== 'undefined' ? localStorage.getItem('clinic_auth_token') : null;
+    if (token) {
+      headers['Authorization'] = `Bearer ${token}`;
+      headers['x-session-token'] = token;
+    }
+
+    const response = await fetch(`${API_BASE_URL}/api/doctor/financial-master-excel${qs}`, {
+      method: 'GET',
+      credentials: 'include',
+      headers
+    });
+
+    if (!response.ok) {
+      let msg = `خطا در دریافت گزارش مالی جامع (${response.status})`;
+      try {
+        const body = await response.json();
+        if (body?.error) msg = typeof body.error === 'string' ? body.error : body.error.message || msg;
+      } catch (_) {}
+      throw new Error(msg);
+    }
+
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    const dateTag = params?.startDate && params?.endDate
+      ? `${params.startDate}_to_${params.endDate}`
+      : (params?.date || 'report');
+    link.href = url;
+    link.download = `financial-report-${dateTag}.xlsx`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.URL.revokeObjectURL(url);
   }
 };
