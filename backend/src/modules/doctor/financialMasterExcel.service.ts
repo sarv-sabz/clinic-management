@@ -327,6 +327,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
   const recUserMap = new Map<string, string>();
   const depUserMap = new Map<string, string>();
   const depRefundUserMap = new Map<string, string>();
+  const walkInUserMap = new Map<string, string>();
   const aptCheckoutUserMap = new Map<string, string>();
   const aptCreateUserMap = new Map<string, string>();
   const aptRescheduleUserMap = new Map<string, string>();
@@ -343,8 +344,19 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     }
 
     if (l.action_type === 'checkout') {
-      if (l.entity_id && !aptCheckoutUserMap.has(l.entity_id)) aptCheckoutUserMap.set(l.entity_id, l.user_name);
+      if (l.entity_type === 'obligation' && l.entity_id && !obUserMap.has(l.entity_id)) {
+        obUserMap.set(l.entity_id, l.user_name);
+      }
+      if (l.entity_type === 'checkout' && l.entity_id && !aptCheckoutUserMap.has(l.entity_id)) {
+        aptCheckoutUserMap.set(l.entity_id, l.user_name);
+      }
+      if (!l.entity_type && l.entity_id && !aptCheckoutUserMap.has(l.entity_id)) {
+        aptCheckoutUserMap.set(l.entity_id, l.user_name);
+      }
       if (dj) {
+        if (dj.obligationId && !obUserMap.has(dj.obligationId)) {
+          obUserMap.set(dj.obligationId, l.user_name);
+        }
         if (Array.isArray(dj.obligationIds)) {
           for (const oid of dj.obligationIds) {
             if (!obUserMap.has(oid)) obUserMap.set(oid, l.user_name);
@@ -356,6 +368,13 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       }
     } else if (l.action_type === 'manual_debt' && l.entity_id) {
       if (!obUserMap.has(l.entity_id)) obUserMap.set(l.entity_id, l.user_name);
+    } else if (l.action_type === 'walkin_visit') {
+      if (l.entity_id && !walkInUserMap.has(l.entity_id)) walkInUserMap.set(l.entity_id, l.user_name);
+      if (dj?.visitId && !walkInUserMap.has(dj.visitId)) walkInUserMap.set(dj.visitId, l.user_name);
+    } else if (l.action_type === 'convert_walkin') {
+      if (l.entity_id && !obUserMap.has(l.entity_id)) obUserMap.set(l.entity_id, l.user_name);
+      if (dj?.obligationId && !obUserMap.has(dj.obligationId)) obUserMap.set(dj.obligationId, l.user_name);
+      if (dj?.visitId && !walkInUserMap.has(dj.visitId)) walkInUserMap.set(dj.visitId, l.user_name);
     } else if (l.action_type === 'payment_received' || l.action_type === 'payment_collection') {
       if (l.entity_id && !recUserMap.has(l.entity_id)) recUserMap.set(l.entity_id, l.user_name);
       if (dj?.receiptId && !recUserMap.has(dj.receiptId)) recUserMap.set(dj.receiptId, l.user_name);
@@ -560,13 +579,16 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       if (!accountStr) accountStr = 'تسویه از بیعانه قبلی';
     }
 
+    const isConvertedWalkIn = String(ob.id).startsWith('ob-wiv-');
+    const convertedWalkInId = isConvertedWalkIn ? String(ob.id).replace(/^ob-wiv-/, '') : '';
     const k = `${ob.patient_id}|${ob.practice}`;
     const user =
       obUserMap.get(ob.id) ||
+      (convertedWalkInId ? walkInUserMap.get(convertedWalkInId) : undefined) ||
       (ob.appointment_id ? aptCheckoutUserMap.get(ob.appointment_id) : undefined) ||
       (ob.appointment_id ? aptCreateUserMap.get(ob.appointment_id) : undefined) ||
       (ob.appointment_id ? aptRescheduleUserMap.get(ob.appointment_id) : undefined) ||
-      '';
+      (isConvertedWalkIn ? 'مراجعه آزاد' : '');
 
     rows.push({
       date: fmtSlashDate(obDate),
@@ -681,6 +703,8 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     const amt = Number(w.amount || 0);
     addAcc(acc, amt);
 
+    const walkInRecordedBy = walkInUserMap.get(w.id) || 'مراجعه آزاد';
+
     rows.push({
       date: fmtSlashDate(vDate),
       sortDate: vDate,
@@ -693,7 +717,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       serviceCost: amt,
       paidAmount: amt,
       account: acc,
-      recordedBy: '',
+      recordedBy: walkInRecordedBy,
       rowType: 'walkin',
       refId: w.id
     });
@@ -723,6 +747,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
   const HDR_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1E3A5F' } };
   const SUB_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF335C85' } };
   const ZEBRA_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
+  const WALKIN_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
   const DEBT_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF7ED' } };
   const INPUT_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEFCE8' } };
   const INPUT_HDR_FILL: ExcelJS.Fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFEF08A' } };
@@ -805,10 +830,17 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     });
     row.height = 22;
     const isZebra = idx % 2 === 1;
+    const isWalkInRow = r.rowType === 'walkin' || String(r.refId).startsWith('ob-wiv-');
     row.eachCell({ includeEmpty: true }, (cell, col) => {
-      cell.font = { name: FONT, size: 9.5, color: { argb: 'FF0F172A' } };
+      cell.font = {
+        name: FONT,
+        size: 9.5,
+        bold: isWalkInRow && col === 9,
+        color: { argb: isWalkInRow && col === 9 ? 'FF1D4ED8' : 'FF0F172A' }
+      };
       cell.border = BORDER;
-      if (isZebra) cell.fill = ZEBRA_FILL;
+      if (isWalkInRow) cell.fill = WALKIN_FILL;
+      else if (isZebra) cell.fill = ZEBRA_FILL;
       if ([1, 3, 4, 9].includes(col)) cell.alignment = { horizontal: 'center', vertical: 'middle' };
       else if ([6, 7].includes(col)) {
         cell.numFmt = '#,##0';

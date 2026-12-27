@@ -319,7 +319,8 @@ export interface SecretaryExcelReportRow {
   dueDate: string;
   recordedByName: string;
   recordedByUserId: string | null;
-  rowKind: 'checkout' | 'payment' | 'appointment';
+  rowKind: 'checkout' | 'payment' | 'appointment' | 'walkin';
+  isWalkIn?: boolean;
   sortDate: string;
 }
 
@@ -424,6 +425,7 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
   const checkoutLogByObMap = new Map<string, any>();
   const receiptLogMap = new Map<string, any>();
   const depositLogMap = new Map<string, any>();
+  const walkInLogMap = new Map<string, any>();
 
   for (const l of allLogs) {
     let details: any = null;
@@ -447,11 +449,25 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
       if (l.entity_type === 'obligation' && l.entity_id) {
         checkoutLogByObMap.set(l.entity_id, l);
       }
+      if (details?.obligationId) {
+        checkoutLogByObMap.set(details.obligationId, l);
+      }
       if (Array.isArray(details?.obligationIds)) {
         for (const oid of details.obligationIds) {
           checkoutLogByObMap.set(oid, l);
         }
       }
+    }
+
+    if (l.action_type === 'walkin_visit') {
+      if (l.entity_id) walkInLogMap.set(l.entity_id, l);
+      if (details?.visitId) walkInLogMap.set(details.visitId, l);
+    }
+
+    if (l.action_type === 'convert_walkin') {
+      if (l.entity_id) checkoutLogByObMap.set(l.entity_id, l);
+      if (details?.obligationId) checkoutLogByObMap.set(details.obligationId, l);
+      if (details?.visitId) walkInLogMap.set(details.visitId, l);
     }
 
     if (l.action_type === 'payment_received' || l.action_type === 'payment_collection') {
@@ -571,6 +587,20 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
         }
       }
     }
+    const isConvertedWalkIn = obs.some(ob => String(ob.id).startsWith('ob-wiv-'));
+    if (!matchedLog && isConvertedWalkIn) {
+      for (const ob of obs) {
+        const wivId = String(ob.id).replace(/^ob-wiv-/, '');
+        if (walkInLogMap.has(wivId)) {
+          matchedLog = walkInLogMap.get(wivId);
+          break;
+        }
+      }
+    }
+    // Fallback for historical rows (e.g. 1-9 Azar before checkout logging): use appointment creator log
+    if (!matchedLog && apt && aptCreateLogMap.has(apt.id)) {
+      matchedLog = aptCreateLogMap.get(apt.id);
+    }
 
     rows.push({
       practiceLabel: getPracticePersianLabel(first.practice),
@@ -585,9 +615,10 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
       settlementDate,
       nextAppointmentDate,
       dueDate,
-      recordedByName: matchedLog?.user_name || '-',
+      recordedByName: matchedLog?.user_name || (isConvertedWalkIn ? 'مراجعه آزاد' : '-'),
       recordedByUserId: matchedLog?.user_id || null,
       rowKind: 'checkout',
+      isWalkIn: isConvertedWalkIn,
       sortDate: settlementDate
     });
   }
@@ -636,6 +667,33 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
       recordedByUserId: matchedLog?.user_id || null,
       rowKind: 'payment',
       sortDate: settlementDate
+    });
+  }
+
+  // --- GROUP B2: Independent Walk-In Visits in Date Range ---
+  const allWalkIns = sqlite.prepare("SELECT * FROM walk_in_visits WHERE status = 'independent'").all() as any[];
+  for (const w of allWalkIns) {
+    if (!inDateRange(w.visit_date)) continue;
+    const matchedLog = walkInLogMap.get(w.id) || null;
+    const srvLabel = w.service_name === 'مراجعه آزاد' ? 'مراجعه آزاد' : `${w.service_name} (مراجعه آزاد)`;
+    rows.push({
+      practiceLabel: getPracticePersianLabel(w.practice),
+      physicalFileNumber: 'ثبت نشده',
+      patientName: w.patient_name || 'بیمار نامشخص',
+      visitDate: w.visit_date || '-',
+      servicesLabel: srvLabel,
+      totalServiceCost: Number(w.amount || 0),
+      paidAmount: Number(w.amount || 0),
+      accountLabel: w.pos_account || '-',
+      bookingDate: w.visit_date || '-',
+      settlementDate: w.visit_date || '-',
+      nextAppointmentDate: '-',
+      dueDate: '-',
+      recordedByName: matchedLog?.user_name || 'مراجعه آزاد',
+      recordedByUserId: matchedLog?.user_id || null,
+      rowKind: 'walkin',
+      isWalkIn: true,
+      sortDate: w.visit_date || '-'
     });
   }
 
@@ -761,9 +819,17 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
 
     excelRow.height = 24;
     const isEven = idx % 2 === 1;
+    const isWalkInRow = Boolean(row.isWalkIn || row.rowKind === 'walkin');
     excelRow.eachCell((cell, colNumber) => {
-      cell.font = { name: 'Tahoma', size: 10, color: { argb: 'FF1E293B' } };
-      if (isEven) {
+      cell.font = {
+        name: 'Tahoma',
+        size: 10,
+        bold: isWalkInRow && colNumber === 13,
+        color: { argb: isWalkInRow && colNumber === 13 ? 'FF1D4ED8' : 'FF1E293B' }
+      };
+      if (isWalkInRow) {
+        cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFEFF6FF' } };
+      } else if (isEven) {
         cell.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFF8FAFC' } };
       }
       cell.alignment = { vertical: 'middle', horizontal: colNumber === 5 ? 'right' : 'center', wrapText: true };

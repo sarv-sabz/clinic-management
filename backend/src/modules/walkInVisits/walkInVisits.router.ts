@@ -10,6 +10,7 @@ import { financialObligations, paymentReceipts } from '../../db/schema/finance.j
 import { desc, eq } from 'drizzle-orm';
 import { toStandardJalaliDbDate, toEnglishDigits } from '../../utils/dateUtils.js';
 import { sanitizeFreeText, validateIranianMobile, validatePersianName } from '../../utils/validation.js';
+import { logActivity } from '../audit/audit.service.js';
 
 const createWalkInSchema = z.object({
   patientName: z.string().min(1, 'نام بیمار الزامی است').transform(val => validatePersianName(val).normalized),
@@ -156,6 +157,29 @@ export async function walkInVisitsRouter(fastify: FastifyInstance) {
 
       db.insert(walkInVisits).values(newRecord).run();
 
+      const currentUser = (request as any).user;
+      logActivity({
+        userId: currentUser?.id,
+        username: currentUser?.username,
+        userName: currentUser?.name,
+        userRole: currentUser?.role,
+        actionType: 'walkin_visit',
+        actionCategory: 'finance',
+        entityType: 'walk_in_visit',
+        entityId: visitId,
+        patientName: newRecord.patientName,
+        practice: newRecord.practice,
+        amount: newRecord.amount,
+        description: `ثبت مراجعه آزاد (${newRecord.serviceName}) برای ${newRecord.patientName} — مبلغ: ${newRecord.amount.toLocaleString('fa-IR')} تومان`,
+        details: {
+          visitId,
+          serviceName: newRecord.serviceName,
+          amount: newRecord.amount,
+          posAccount: newRecord.posAccount,
+          visitDate: newRecord.visitDate
+        }
+      });
+
       return reply.status(201).send({
         success: true,
         message: 'مراجع بار اول و تسویه کامل آن با موفقیت ثبت شد.',
@@ -255,6 +279,29 @@ export async function walkInVisitsRouter(fastify: FastifyInstance) {
       }).immediate();
 
       const updatedVisit = db.select().from(walkInVisits).where(eq(walkInVisits.id, id)).get();
+
+      const currentUser = (request as any).user;
+      logActivity({
+        userId: currentUser?.id,
+        username: currentUser?.username,
+        userName: currentUser?.name,
+        userRole: currentUser?.role,
+        actionType: 'convert_walkin',
+        actionCategory: 'patient',
+        entityType: 'obligation',
+        entityId: `ob-wiv-${visit.id}`,
+        patientId,
+        patientName: patient.name,
+        practice: visit.practice,
+        amount: 0,
+        description: `اتصال سوابق مراجعه آزاد (${visit.serviceName}) به پرونده ${patient.name}`,
+        details: {
+          visitId: visit.id,
+          obligationId: `ob-wiv-${visit.id}`,
+          receiptId: `pay-wiv-${visit.id}`,
+          patientId
+        }
+      });
 
       return reply.send({
         success: true,
