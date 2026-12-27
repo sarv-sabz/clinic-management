@@ -414,11 +414,63 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
 
   // Load activity logs for user attribution and booking dates
   const allLogs = sqlite.prepare(`
-    SELECT id, user_id, username, user_name, action_type, action_category, entity_type, entity_id,
+    SELECT id, user_id, username, user_name, user_role, action_type, action_category, entity_type, entity_id,
            patient_id, patient_name, practice, amount, description, details_json, jalali_date, time_str, created_at
     FROM user_activity_logs
     ORDER BY created_at ASC
   `).all() as any[];
+
+  // Index non-Rajabi receptionist activity timestamps to fill empty users in 1405-09-01..1405-09-10
+  const deskLogsByUser = new Map<string, { userId: string; userName: string; items: Array<{ ms: number; actionType: string }> }>();
+  for (const l of allLogs) {
+    if (l.user_role === 'receptionist' && l.username !== 'rajabi' && l.user_name && l.created_at) {
+      const ms = Date.parse(l.created_at);
+      if (!isNaN(ms)) {
+        const entry = deskLogsByUser.get(l.user_name) || { userId: l.user_id, userName: l.user_name, items: [] as Array<{ ms: number; actionType: string }> };
+        entry.items.push({ ms, actionType: l.action_type });
+        deskLogsByUser.set(l.user_name, entry);
+      }
+    }
+  }
+
+  const inferHistoricalDeskUser = (rawDate?: string | null, refId?: string | null): { user_name: string; user_id: string } | null => {
+    const d = cleanJalaliDate(rawDate || undefined);
+    if (!d || d < '1405-09-01' || d > '1405-09-10') return null;
+    const m = refId ? String(refId).match(/\d{13}/g) : null;
+    const targetMs = m && m.length ? Number(m[m.length - 1]) : 0;
+    if (!targetMs || targetMs < 1700000000000) return null;
+
+    const candidates: Array<{ userName: string; userId: string; loggedIn: boolean; loginAge: number; nearest: number }> = [];
+    for (const entry of deskLogsByUser.values()) {
+      let lastAuth: { ms: number; actionType: string } | null = null;
+      let lastSigMs = -Infinity;
+      let nextSigMs = Infinity;
+      for (const item of entry.items) {
+        if (item.ms <= targetMs) {
+          if (item.actionType === 'login' || item.actionType === 'logout') lastAuth = item;
+          lastSigMs = item.ms;
+        } else if (nextSigMs === Infinity) {
+          nextSigMs = item.ms;
+        }
+      }
+      const loggedIn = lastAuth?.actionType === 'login';
+      const loginAge = lastAuth ? targetMs - lastAuth.ms : Infinity;
+      const nearest = Math.min(targetMs - lastSigMs, nextSigMs - targetMs);
+      candidates.push({ userName: entry.userName, userId: entry.userId, loggedIn, loginAge, nearest });
+    }
+
+    const active = candidates.filter(c => c.loggedIn && c.loginAge < 24 * 3600 * 1000);
+    if (active.length === 1) return { user_name: active[0].userName, user_id: active[0].userId };
+    if (active.length > 1) {
+      active.sort((a, b) => a.nearest - b.nearest || a.loginAge - b.loginAge);
+      return { user_name: active[0].userName, user_id: active[0].userId };
+    }
+    candidates.sort((a, b) => a.nearest - b.nearest);
+    if (candidates.length > 0 && candidates[0].nearest < 6 * 3600 * 1000) {
+      return { user_name: candidates[0].userName, user_id: candidates[0].userId };
+    }
+    return null;
+  };
 
   const aptCreateLogMap = new Map<string, any>();
   const checkoutLogByAptMap = new Map<string, any>();
@@ -601,6 +653,10 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
     if (!matchedLog && apt && aptCreateLogMap.has(apt.id)) {
       matchedLog = aptCreateLogMap.get(apt.id);
     }
+    // Historical 1-10 Azar empty-user gap fallback: infer active non-Rajabi front-desk receptionist
+    if (!matchedLog && !isConvertedWalkIn) {
+      matchedLog = inferHistoricalDeskUser(first.record_date, first.id);
+    }
 
     rows.push({
       practiceLabel: getPracticePersianLabel(first.practice),
@@ -648,6 +704,9 @@ export async function buildSecretaryReportExcelBuffer(filters: ActivityFilterPar
     if (!matchedLog && r.deposit_id) {
       const logKey = r.receipt_type === 'refund' ? `deposit_refunded:${r.deposit_id}` : `deposit_received:${r.deposit_id}`;
       matchedLog = depositLogMap.get(logKey) || null;
+    }
+    if (!matchedLog) {
+      matchedLog = inferHistoricalDeskUser(r.record_date, r.id);
     }
 
     rows.push({

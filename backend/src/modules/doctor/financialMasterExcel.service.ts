@@ -333,8 +333,58 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
   const aptRescheduleUserMap = new Map<string, string>();
 
   const allActivityLogs = sqlite.prepare(
-    'SELECT action_category, action_type, entity_type, entity_id, user_name, details_json FROM user_activity_logs ORDER BY created_at ASC'
+    'SELECT user_id, username, user_name, user_role, action_category, action_type, entity_type, entity_id, details_json, created_at FROM user_activity_logs ORDER BY created_at ASC'
   ).all() as any[];
+
+  // Index non-Rajabi receptionist activity timestamps to fill empty users in 1405-09-01..1405-09-10
+  const deskLogsByUser = new Map<string, Array<{ ms: number; actionType: string }>>();
+  for (const l of allActivityLogs) {
+    if (l.user_role === 'receptionist' && l.username !== 'rajabi' && l.user_name && l.created_at) {
+      const ms = Date.parse(l.created_at);
+      if (!isNaN(ms)) {
+        const list = deskLogsByUser.get(l.user_name) || [];
+        list.push({ ms, actionType: l.action_type });
+        deskLogsByUser.set(l.user_name, list);
+      }
+    }
+  }
+
+  const inferHistoricalDeskUser = (recordDate: string, refId: string): string => {
+    if (recordDate < '1405-09-01' || recordDate > '1405-09-10') return '';
+    const targetMs = extractTs(refId);
+    if (!targetMs || targetMs < 1700000000000) return '';
+
+    const candidates: Array<{ name: string; loggedIn: boolean; loginAge: number; nearest: number }> = [];
+    for (const [name, list] of deskLogsByUser.entries()) {
+      let lastAuth: { ms: number; actionType: string } | null = null;
+      let lastSigMs = -Infinity;
+      let nextSigMs = Infinity;
+      for (const item of list) {
+        if (item.ms <= targetMs) {
+          if (item.actionType === 'login' || item.actionType === 'logout') lastAuth = item;
+          lastSigMs = item.ms;
+        } else if (nextSigMs === Infinity) {
+          nextSigMs = item.ms;
+        }
+      }
+      const loggedIn = lastAuth?.actionType === 'login';
+      const loginAge = lastAuth ? targetMs - lastAuth.ms : Infinity;
+      const nearest = Math.min(targetMs - lastSigMs, nextSigMs - targetMs);
+      candidates.push({ name, loggedIn, loginAge, nearest });
+    }
+
+    const active = candidates.filter(c => c.loggedIn && c.loginAge < 24 * 3600 * 1000);
+    if (active.length === 1) return active[0].name;
+    if (active.length > 1) {
+      active.sort((a, b) => a.nearest - b.nearest || a.loginAge - b.loginAge);
+      return active[0].name;
+    }
+    candidates.sort((a, b) => a.nearest - b.nearest);
+    if (candidates.length > 0 && candidates[0].nearest < 6 * 3600 * 1000) {
+      return candidates[0].name;
+    }
+    return '';
+  };
 
   for (const l of allActivityLogs) {
     if (!l.user_name) continue;
@@ -588,7 +638,8 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       (ob.appointment_id ? aptCheckoutUserMap.get(ob.appointment_id) : undefined) ||
       (ob.appointment_id ? aptCreateUserMap.get(ob.appointment_id) : undefined) ||
       (ob.appointment_id ? aptRescheduleUserMap.get(ob.appointment_id) : undefined) ||
-      (isConvertedWalkIn ? 'مراجعه آزاد' : '');
+      (isConvertedWalkIn ? 'مراجعه آزاد' : '') ||
+      inferHistoricalDeskUser(obDate, ob.id);
 
     rows.push({
       date: fmtSlashDate(obDate),
@@ -624,7 +675,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     const user =
       recUserMap.get(r.id) ||
       (isRefund && r.deposit_id ? depRefundUserMap.get(r.deposit_id) : undefined) ||
-      '';
+      inferHistoricalDeskUser(rDate, r.id);
 
     rows.push({
       date: fmtSlashDate(rDate),
@@ -681,7 +732,10 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       serviceCost: 0,
       paidAmount: amt,
       account: acc,
-      recordedBy: depUserMap.get(d.id) || (d.payment_receipt_id ? recUserMap.get(d.payment_receipt_id) : undefined) || '',
+      recordedBy:
+        depUserMap.get(d.id) ||
+        (d.payment_receipt_id ? recUserMap.get(d.payment_receipt_id) : undefined) ||
+        inferHistoricalDeskUser(pDate, d.id),
       rowType: 'deposit',
       refId: d.id
     });
