@@ -319,72 +319,18 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     (sqlite.prepare('SELECT id, name FROM payment_accounts').all() as any[]).map(a => [a.id, a.name])
   );
 
-  // 3-tier user lookup from user_activity_logs:
-  // 1. Direct finance logs (checkout, manual_debt, payment_received/payment_collection, deposit_received/deposit_refunded)
-  // 2. create_appointment
-  // 3. reschedule_appointment
+  // Direct finance logs ONLY (checkout, manual_debt, walkin_visit, convert_walkin, payment_received/payment_collection, deposit_received/deposit_refunded).
+  // Intentionally do NOT fall back to appointment-creator logs (e.g. create_appointment) to avoid misattributing financial entries.
   const obUserMap = new Map<string, string>();
   const recUserMap = new Map<string, string>();
   const depUserMap = new Map<string, string>();
   const depRefundUserMap = new Map<string, string>();
   const walkInUserMap = new Map<string, string>();
   const aptCheckoutUserMap = new Map<string, string>();
-  const aptCreateUserMap = new Map<string, string>();
-  const aptRescheduleUserMap = new Map<string, string>();
 
   const allActivityLogs = sqlite.prepare(
-    'SELECT user_id, username, user_name, user_role, action_category, action_type, entity_type, entity_id, details_json, created_at FROM user_activity_logs ORDER BY created_at ASC'
+    'SELECT action_category, action_type, entity_type, entity_id, user_name, details_json FROM user_activity_logs ORDER BY created_at ASC'
   ).all() as any[];
-
-  // Index non-Rajabi receptionist activity timestamps to fill empty users in 1405-09-01..1405-09-10
-  const deskLogsByUser = new Map<string, Array<{ ms: number; actionType: string }>>();
-  for (const l of allActivityLogs) {
-    if (l.user_role === 'receptionist' && l.username !== 'rajabi' && l.user_name && l.created_at) {
-      const ms = Date.parse(l.created_at);
-      if (!isNaN(ms)) {
-        const list = deskLogsByUser.get(l.user_name) || [];
-        list.push({ ms, actionType: l.action_type });
-        deskLogsByUser.set(l.user_name, list);
-      }
-    }
-  }
-
-  const inferHistoricalDeskUser = (recordDate: string, refId: string): string => {
-    if (recordDate < '1405-09-01' || recordDate > '1405-09-10') return '';
-    const targetMs = extractTs(refId);
-    if (!targetMs || targetMs < 1700000000000) return '';
-
-    const candidates: Array<{ name: string; loggedIn: boolean; loginAge: number; nearest: number }> = [];
-    for (const [name, list] of deskLogsByUser.entries()) {
-      let lastAuth: { ms: number; actionType: string } | null = null;
-      let lastSigMs = -Infinity;
-      let nextSigMs = Infinity;
-      for (const item of list) {
-        if (item.ms <= targetMs) {
-          if (item.actionType === 'login' || item.actionType === 'logout') lastAuth = item;
-          lastSigMs = item.ms;
-        } else if (nextSigMs === Infinity) {
-          nextSigMs = item.ms;
-        }
-      }
-      const loggedIn = lastAuth?.actionType === 'login';
-      const loginAge = lastAuth ? targetMs - lastAuth.ms : Infinity;
-      const nearest = Math.min(targetMs - lastSigMs, nextSigMs - targetMs);
-      candidates.push({ name, loggedIn, loginAge, nearest });
-    }
-
-    const active = candidates.filter(c => c.loggedIn && c.loginAge < 24 * 3600 * 1000);
-    if (active.length === 1) return active[0].name;
-    if (active.length > 1) {
-      active.sort((a, b) => a.nearest - b.nearest || a.loginAge - b.loginAge);
-      return active[0].name;
-    }
-    candidates.sort((a, b) => a.nearest - b.nearest);
-    if (candidates.length > 0 && candidates[0].nearest < 6 * 3600 * 1000) {
-      return candidates[0].name;
-    }
-    return '';
-  };
 
   for (const l of allActivityLogs) {
     if (!l.user_name) continue;
@@ -434,10 +380,6 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     } else if (l.action_type === 'deposit_refunded') {
       if (l.entity_id && !depRefundUserMap.has(l.entity_id)) depRefundUserMap.set(l.entity_id, l.user_name);
       if (dj?.receiptId && !recUserMap.has(dj.receiptId)) recUserMap.set(dj.receiptId, l.user_name);
-    } else if (l.entity_type === 'appointment' && l.action_type === 'create_appointment' && l.entity_id) {
-      if (!aptCreateUserMap.has(l.entity_id)) aptCreateUserMap.set(l.entity_id, l.user_name);
-    } else if (l.entity_type === 'appointment' && l.action_type === 'reschedule_appointment' && l.entity_id) {
-      if (!aptRescheduleUserMap.has(l.entity_id)) aptRescheduleUserMap.set(l.entity_id, l.user_name);
     }
   }
 
@@ -636,10 +578,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       obUserMap.get(ob.id) ||
       (convertedWalkInId ? walkInUserMap.get(convertedWalkInId) : undefined) ||
       (ob.appointment_id ? aptCheckoutUserMap.get(ob.appointment_id) : undefined) ||
-      (ob.appointment_id ? aptCreateUserMap.get(ob.appointment_id) : undefined) ||
-      (ob.appointment_id ? aptRescheduleUserMap.get(ob.appointment_id) : undefined) ||
-      (isConvertedWalkIn ? 'مراجعه آزاد' : '') ||
-      inferHistoricalDeskUser(obDate, ob.id);
+      (isConvertedWalkIn ? 'مراجعه آزاد' : '');
 
     rows.push({
       date: fmtSlashDate(obDate),
@@ -675,7 +614,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     const user =
       recUserMap.get(r.id) ||
       (isRefund && r.deposit_id ? depRefundUserMap.get(r.deposit_id) : undefined) ||
-      inferHistoricalDeskUser(rDate, r.id);
+      '';
 
     rows.push({
       date: fmtSlashDate(rDate),
@@ -732,10 +671,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
       serviceCost: 0,
       paidAmount: amt,
       account: acc,
-      recordedBy:
-        depUserMap.get(d.id) ||
-        (d.payment_receipt_id ? recUserMap.get(d.payment_receipt_id) : undefined) ||
-        inferHistoricalDeskUser(pDate, d.id),
+      recordedBy: depUserMap.get(d.id) || (d.payment_receipt_id ? recUserMap.get(d.payment_receipt_id) : undefined) || '',
       rowType: 'deposit',
       refId: d.id
     });
@@ -1227,7 +1163,7 @@ export async function buildFinancialMasterExcelBuffer(filters: FinancialMasterEx
     `• گزارش مالی ${periodTitleShort} (${fmtSlashDate(START)} تا ${fmtSlashDate(END)}) بر مبنای درآمد نقدی (Cash-Basis) تهیه شده است: کل مبلغ بیعانه در روز دریافتش ثبت و در روز انجام خدمت فقط مبلغ پرداختی جدید همان روز درج شده است.`,
     `• شیت «عدم تسویه‌ها (از ابتدا)» شامل کل ${liveDebtors.length} پرونده بدهکارِ تسویه‌نشده از ابتدای راه‌اندازی سامانه تا امروز (${fmtSlashDate(todayJalali)}) است و در شیت گزارش روزبه‌روز ستون بدهی قرار داده نشده است.`,
     '• در شیت‌های «گزارش روزانه دندانپزشکی» و «گزارش روزانه زیبایی و لیزر»، سلول‌های زردرنگ مخصوص وارد کردن اعداد دفتر توسط منشی هستند؛ با وارد کردن هر عدد، تمام اختلاف‌های روزانه، جمع‌های هفتگی و جمع‌های حساب‌به‌حساب به‌صورت خودکار محاسبه می‌شوند.',
-    `• برای ستون «یوزر ثبت کننده» در این بازه (${rowsWithUser} مورد از ${rows.length} رکورد)، اولویت با لاگ مالی مستقیم و در صورت نبود، لاگ ثبت یا جابجایی نوبت مرتبط بوده است.`
+    `• ستون «یوزر ثبت کننده» در این بازه (${rowsWithUser} مورد از ${rows.length} رکورد) صرفاً بر اساس لاگ مالی مستقیم ثبت‌شده (بدون انتساب از ثبت نوبت) تکمیل شده است؛ ردیف‌های آبی‌رنگ مربوط به مراجعات آزاد هستند.`
   ];
   for (const n of notes) {
     ws3.mergeCells(`A${r3}:F${r3}`);
